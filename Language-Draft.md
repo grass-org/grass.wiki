@@ -1,22 +1,52 @@
-## 1. Naming & Defaults
-- **Naming style:** Full descriptive words in `camelCase` throughout; avoid cryptic abbreviations and mixed casing conventions.
-- **Type inference & defaults:** Infer local variable types where clear and use sensible literal defaults (`Signed64` and `Float64`) so explicit names stay lightweight in everyday code.
-- **Correctness over implicit shrinkage:** Wider, safer defaults apply when unannotated; narrower or specialized types are opted into explicitly where layout, density, or raw speed matters.
+## 1. Core Design Pillars
 
----
+* **Zero hidden magic:** Explicit borrows (`~` / `~~`), explicit closures for callables, and no implicit property-to-`Fn` coercion.
 
-## 2. Numerics
-- **Arbitrary bit-width integers:** Concrete width-named types (such as `Signed7` or `Unsigned7`), with explicit rules for alignment/layout and conversions.
-- **Architecture-sized integers:** `SignedWord` and `UnsignedWord` for pointer- or register-width values.
-- **Type-level integer arithmetic modes:**
-  - **Checked (`Signed64`, etc.):** Arithmetic operations return `Result` types rather than silently wrapping or panicking.
-  - **Saturating (`SaturatingSigned64`, etc.):** Type-level saturating variants that clamp at min/max bounds rather than wrapping or failing.
-  - **Unchecked (`UncheckedSigned64`, etc.):** Opt-in type for raw hardware/unchecked behavior on performance-sensitive paths.
-- **Error types:** `NumericOverflowError` and `DivisionByZeroError` (error propagation ergonomics deferred for now).
-- **Default / strict floats (`Float32`, `Float64`):** Built on hardware float bit layouts while enforcing stricter semantics—avoiding silent `NaN` surprises and keeping `-0.0` vs. `+0.0` quirks from leaking into normal comparisons, hashing, or formatting, with explicit checks or normalization at conversion boundaries.
-- **Unchecked hardware floats (`UncheckedFloat32`, `UncheckedFloat64`):** Opt-in types exposing raw IEEE 754 semantics (`NaN`, `±Infinity`, `-0.0`) for direct FFI/interop and zero-overhead inner loops.
+* **Zero or one parameter:** Functions accept at most one parameter (often a single record `{ ... }`).
 
-## Sample
+* **Rust-aligned mutability:** All-or-nothing mutability controlled by ownership and borrows (`~` shared, `~~` exclusive), avoiding split container types like `List` vs. `ReadOnlyList`.
+
+* **Explicit numerics & equality:** Type-level distinction between checked, saturating, and unchecked numeric behavior; `=` is equality (returning `Binary`), `:=` is assignment (`*=` also permitted in compound updates), and floating-point comparisons use explicit bounds/tolerances rather than exact equality traps.
+
+## 2. Syntax & Type Rules
+
+### Assignment, Equality, and Logic
+
+* **Equality:** `=` (and inequality `!=`), yielding `Binary` (`Yea` / `Nay`).
+
+* **Assignment:** `:=` for binding/reassignment; compound operators include `*=` (as settled).
+
+* **Logical operators:** `&` and `|` for boolean / `Binary` conditions.
+
+* **Block outputs:** `out` yields a value from blocks and functions.
+
+### Numeric Types & Overflow/Error Semantics
+
+* **Checked vs. saturating vs. unchecked types:** Numeric behavior is surfaced explicitly at the type level (such as `Signed64` and `Float64` / `UncheckedFloat64` or saturating/checked variants) rather than hiding overflow or division edge cases behind silent defaults.
+
+* **Explicit error types:** Fallible arithmetic operations can surface typed error outcomes (such as `NumericOverflowError` and `DivisionByZeroError`) instead of silently wrapping or panicking unexpectedly.
+
+* **Float threshold discipline:** Prefer explicit tolerance/bound checks (such as `<=` / `>=` within an epsilon) over exact equality on floating-point values.
+
+### Borrowing & Callables
+
+* **Shared borrow:** `~`
+
+* **Exclusive borrow:** `~~`
+
+* **Member access with borrow:** Postfix receiver borrow with omitted dot where applicable (e.g., `receiver~property`, `receiver~~method(...)`).
+
+* **Functions & closures:** Zero or one parameter. Passing a property as `Fn(...)` requires an explicit closure rather than silent coercion.
+
+### Types, Visibility, and Derives
+
+* **Fields:** Private by default; `public` fields expose properties.
+
+* **Derives:** `[derive(New, Copy, Clone, Debug)]` generates constructors (`Type.new({...})`) and standard traits.
+
+* **Booleans:** `Binary` (`Yea` / `Nay`). Standalone types can be declared and composed into sum types.
+
+## 3. Reference Example
 
 ```
 [derive(New, Copy, Clone, Debug)]
@@ -41,7 +71,7 @@ public function Vector2~~scale({ factor: Float64 }) {
 }
 
 function main() {
-    mutable point := Vector2.new({
+    let point := Vector2.new({
         x: 3.0,
         y: 4.0,
     })
@@ -49,3 +79,11 @@ function main() {
     point~~scale({ factor: 0.5 })
 }
 ```
+
+## 4. Open Questions to Pin Down
+
+* **Numeric type naming & error returns:** What are the exact type names for checked, saturating, and unchecked integers/floats, and how do fallible operations return `NumericOverflowError` / `DivisionByZeroError` (sum type, result wrapper, etc.)?
+
+* **External variant types in sum types:** When standalone types (such as `Yea` and `Nay` in `Binary`) compose into sum types, what are the rules for explicit vs. implicit widening and name resolution across scopes?
+
+* **Closure syntax & `out`:** How are zero-arg and single-arg closures written (`() -> ...` / `(arg) -> ...`), and is `out` always required inside closure bodies?
